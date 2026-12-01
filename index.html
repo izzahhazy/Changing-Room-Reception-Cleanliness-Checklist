@@ -291,7 +291,7 @@ async function apiListMonths(){
 async function renderRecordsList(){
   const wrap = el('recordsList');
   wrap.innerHTML = '<div class="footer-note" style="padding:16px;text-align:center;">Loading…</div>';
-  const months = await apiListMonths();
+  const months = [...new Set((await apiListMonths()).map(m=>String(m).trim()).filter(Boolean))].sort().reverse(); // buang duplicate
   if(months.length===0){ wrap.innerHTML = '<div class="footer-note" style="padding:16px;text-align:center;">No records yet.</div>'; return; }
   wrap.innerHTML = '';
   for(const m of months){
