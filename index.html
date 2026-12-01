@@ -49,6 +49,9 @@
   table.grid th{background:var(--ink);color:#fff;padding:6px 4px;font-size:10.5px;text-transform:uppercase;letter-spacing:.02em;text-align:center;}
   table.grid td{border-bottom:1px solid var(--line);padding:4px;text-align:center;}
   table.grid td.day{font-family:'IBM Plex Mono',monospace;font-weight:600;color:var(--ink-soft);width:34px;}
+  table.grid td.day.tap{cursor:pointer;user-select:none;background:var(--green-100);color:var(--green-800);border-radius:6px;}
+  table.grid td.day.tap:active{transform:scale(.94);}
+  table.grid td.day.tap.all{background:var(--green);color:#fff;}
   .chip{width:28px;height:28px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:var(--line-strong);}
   .chip.on{background:var(--green-100);border-color:var(--green);color:var(--green);}
   .checkedby-input{width:90px;font-family:'Dancing Script',cursive;font-size:16px;font-weight:600;color:var(--green-800);border:1px solid var(--line);border-radius:5px;padding:3px 6px;text-align:center;}
@@ -128,6 +131,8 @@
     <div class="tblwrap">
       <table class="grid" id="gridTable"></table>
     </div>
+
+    <div class="footer-note">Tip: tekan <b>tarikh</b> (nombor hari) untuk tick semua item sekali gus, kemudian tulis nama sahaja. Tekan sekali lagi untuk kosongkan.</div>
 
     <div class="actionbar">
       <button class="btn btn-primary" id="saveBtn">Save (online)</button>
@@ -328,7 +333,8 @@ function renderGrid(){
   DONE_BY.forEach(it=> html += `<th>${it.l}</th>`);
   html += '</tr></thead><tbody>';
   state.days.forEach((row, idx)=>{
-    html += `<tr><td class="day">${row.day}</td>`;
+    const allOn = ITEMS.every(it=>row[it.k]);
+    html += `<tr><td class="day tap ${allOn?'all':''}" data-dayidx="${idx}" title="Tekan tarikh untuk tick semua">${row.day}</td>`;
     ITEMS.forEach(it=>{
       html += `<td><span class="chip ${row[it.k]?'on':''}" data-idx="${idx}" data-item="${it.k}">${row[it.k]?'✓':''}</span></td>`;
     });
@@ -360,6 +366,17 @@ el('monthInput').addEventListener('change', e=>{
 });
 
 el('gridTable').addEventListener('click', e=>{
+  const dayCell = e.target.closest('td.day.tap');
+  if(dayCell){
+    const idx = +dayCell.dataset.dayidx;
+    const row = state.days[idx];
+    const allOn = ITEMS.every(it=>row[it.k]);
+    ITEMS.forEach(it=> row[it.k] = !allOn);   // tap date: tick all, tap again: clear all
+    dirty = true; setStatus('Unsaved','unsaved');
+    renderGrid();
+    scheduleAutoSave();
+    return;
+  }
   const chip = e.target.closest('.chip');
   if(!chip) return;
   const idx = +chip.dataset.idx, key = chip.dataset.item;
