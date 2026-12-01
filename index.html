@@ -238,7 +238,7 @@ function refreshApiBar(){
 async function apiGetMonth(month){
   if(apiUrl){
     try{
-      const res = await fetch(apiUrl + '?action=get&month=' + encodeURIComponent(month));
+      const res = await fetch(apiUrl + '?action=get&month=' + encodeURIComponent(month) + '&_=' + Date.now(), {cache:'no-store'});
       const text = await res.text();
       let j; try{ j = JSON.parse(text); }catch(e){ console.error('[changingroom] GET: non-JSON response:', text); j = null; }
       if(j && j.ok && j.data) return j.data;
@@ -277,7 +277,7 @@ async function apiDeleteMonth(month){
 async function apiListMonths(){
   if(apiUrl){
     try{
-      const res = await fetch(apiUrl + '?action=list');
+      const res = await fetch(apiUrl + '?action=list&_=' + Date.now(), {cache:'no-store'});
       const text = await res.text();
       let j; try{ j = JSON.parse(text); }catch(e){ console.error('[changingroom] LIST: non-JSON response:', text); j = null; }
       if(j && j.ok) return j.months || [];
@@ -448,7 +448,7 @@ async function doSave(){
         const t = snapshot.touched || [];
         if(back && countFilledDays(back, t) !== countFilledDays(snapshot, t)){
           console.error('[changingroom] Server saved fewer ticks/names than sent', countFilledDays(snapshot, t), '->', countFilledDays(back, t));
-          setStatus('⚠ Server tak simpan penuh — jangan tutup, bagitahu admin','unsaved');
+          setStatus('⚠ Server tak simpan penuh (hantar '+countFilledDays(snapshot,t)+', server '+countFilledDays(back,t)+', script '+(back.v||'LAMA')+', blok baris '+(back.labelRow||'?')+') — jangan tutup','unsaved');
         } else {
           // pick up days other operators saved (days we did not touch)
           if(back && state.month === snapshot.month){
