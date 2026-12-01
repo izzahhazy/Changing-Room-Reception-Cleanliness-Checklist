@@ -348,7 +348,15 @@ function renderGrid(){
 }
 
 async function goToMonth(month){
-  const existing = await apiGetMonth(month);
+  const draft = loadDraft(month);
+  const existing = draft || await apiGetMonth(month);
+  if(draft){
+    state = draft; dirty = true;
+    el('monthInput').value = month; renderGrid();
+    setStatus('Unsaved draft restored — syncing...','unsaved');
+    doSave();
+    return;
+  }
   if(existing){
     state = existing;
     setStatus('Existing record loaded');
@@ -372,16 +380,18 @@ el('gridTable').addEventListener('click', e=>{
     const row = state.days[idx];
     const allOn = ITEMS.every(it=>row[it.k]);
     ITEMS.forEach(it=> row[it.k] = !allOn);   // tap date: tick all, tap again: clear all
-    dirty = true; setStatus('Unsaved','unsaved');
+    markTouched(idx);
+    dirty = true; setStatus('Unsaved','unsaved'); saveDraft();
     renderGrid();
-    scheduleAutoSave();
+    clearTimeout(autoSaveTimer); doSave();   // save straight away
     return;
   }
   const chip = e.target.closest('.chip');
   if(!chip) return;
   const idx = +chip.dataset.idx, key = chip.dataset.item;
   state.days[idx][key] = !state.days[idx][key];
-  dirty = true; setStatus('Unsaved','unsaved');
+  markTouched(idx);
+  dirty = true; setStatus('Unsaved','unsaved'); saveDraft();
   renderGrid();
   scheduleAutoSave();
 });
@@ -390,21 +400,75 @@ el('gridTable').addEventListener('input', e=>{
   if(t.dataset.donebykey){
     const idx = +t.dataset.idx, key = t.dataset.donebykey;
     state.days[idx][key] = t.value;
-    dirty = true; setStatus('Unsaved','unsaved');
+    markTouched(idx);
+    dirty = true; setStatus('Unsaved','unsaved'); saveDraft();
     scheduleAutoSave();
   }
 });
 
 // ---------------- Save / Delete ----------------
+// Draft backup on this device so nothing is lost if the tab is closed before sync finishes
+function draftKey(m){ return 'changingroom_draft_' + m; }
+function saveDraft(){ safeSet(draftKey(state.month), JSON.stringify({unsynced:true, data:state})); }
+function clearDraft(m){ safeSet(draftKey(m), JSON.stringify({unsynced:false})); }
+function loadDraft(m){ try{ const d = JSON.parse(safeGet(draftKey(m))||'null'); return (d && d.unsynced && d.data) ? d.data : null; }catch(e){ return null; } }
+function markTouched(idx){
+  const dn = state.days[idx].day;
+  if(!Array.isArray(state.touched)) state.touched = [];
+  if(!state.touched.includes(dn)) state.touched.push(dn);
+}
+function countFilledDays(d, dayNums){
+  let n = 0;
+  (d.days||[]).forEach(r=>{
+    if(!dayNums.includes(r.day)) return;
+    ITEMS.forEach(it=>{ if(r[it.k]) n++; });
+    DONE_BY.forEach(it=>{ if((r[it.k]||'').trim()) n++; });
+  });
+  return n;
+}
+function countFilled(d){
+  let n = 0;
+  (d.days||[]).forEach(r=>{ ITEMS.forEach(it=>{ if(r[it.k]) n++; }); DONE_BY.forEach(it=>{ if((r[it.k]||'').trim()) n++; }); });
+  return n;
+}
+
+let saving = false, savePending = false;
 async function doSave(){
-  setStatus('Saving...','unsaved');
-  const res = await apiSaveMonth(state);
-  if(res.ok){ dirty=false; setStatus('Saved online ✓'); }
-  else if(res.reason==='no-url') setStatus('Saved on this device only','unsaved');
-  else{
-    setStatus('Save failed — see Console (F12)','unsaved');
-    console.error('[changingroom] Save failed, reason:', res.reason, res.raw||'');
-  }
+  if(saving){ savePending = true; return; }   // queue: never run two saves at once
+  saving = true;
+  try{
+    do{
+      savePending = false;
+      const snapshot = JSON.parse(JSON.stringify(state));
+      setStatus('Saving...','unsaved');
+      const res = await apiSaveMonth(snapshot);
+      if(res.ok){
+        // verify the server really kept everything
+        const back = await apiGetMonth(snapshot.month);
+        const t = snapshot.touched || [];
+        if(back && countFilledDays(back, t) !== countFilledDays(snapshot, t)){
+          console.error('[changingroom] Server saved fewer ticks/names than sent', countFilledDays(snapshot, t), '->', countFilledDays(back, t));
+          setStatus('⚠ Server tak simpan penuh — jangan tutup, bagitahu admin','unsaved');
+        } else {
+          // pick up days other operators saved (days we did not touch)
+          if(back && state.month === snapshot.month){
+            state.days.forEach((r, i)=>{
+              if(!(state.touched||[]).includes(r.day) && back.days[i]) state.days[i] = back.days[i];
+            });
+            const a = document.activeElement;
+            if(!(a && a.tagName==='INPUT') && !savePending) renderGrid();
+          }
+          if(!savePending){ dirty = false; clearDraft(snapshot.month); setStatus('Saved online ✓'); }
+        }
+      }
+      else if(res.reason==='no-url') setStatus('Saved on this device only','unsaved');
+      else{
+        setStatus('Save failed — see Console (F12)','unsaved');
+        console.error('[changingroom] Save failed, reason:', res.reason, res.raw||'');
+        savePending = false;
+      }
+    } while(savePending);
+  } finally { saving = false; }
 }
 let autoSaveTimer = null;
 function scheduleAutoSave(){
@@ -481,6 +545,8 @@ document.querySelectorAll('.tab').forEach(tab=>{
     if(tab.dataset.panel==='records') renderRecordsList();
   });
 });
+
+window.addEventListener('beforeunload', e=>{ if(dirty || saving){ e.preventDefault(); e.returnValue=''; } });
 
 // ---------------- Init ----------------
 goToMonth(state.month);
